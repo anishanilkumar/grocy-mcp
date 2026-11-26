@@ -154,6 +154,16 @@ write through it, except the shopping list, publishes an empty message on
 server, at most once a second. `GROCY_MCP_NATS_USER` and `GROCY_MCP_NATS_PASSWORD_FILE`
 log in if the server needs it. Standard library only; off when unset.
 
+### Your own tools (optional)
+
+Tools that belong to your setup rather than to Grocy (a label printer's queue,
+say) can ride on the same server and the same login. Put them in a module that
+defines `register(mcp)`, adding tools with `@mcp.tool()` as this package's own
+modules do, and optionally an `INSTRUCTIONS` string, which is appended to the
+server's. Make it importable and name it in `GROCY_MCP_EXTRA_TOOLS` (several
+are comma or space separated). A module that can't be imported stops the
+server, so it never starts quietly without the tools you expected.
+
 ## Serving over HTTP
 
 For a remote client (e.g. a Claude custom connector) rather than a local one.

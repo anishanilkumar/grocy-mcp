@@ -8,6 +8,7 @@ time. That also makes the tools importable in tests without a server at all.
 
 from __future__ import annotations
 
+import importlib
 import os
 
 from mcp.server.fastmcp import FastMCP
@@ -37,11 +38,27 @@ rows in the journal and invents a best-before date.
 """
 
 
-def register_all(mcp: FastMCP) -> FastMCP:
+def extra_modules(spec: str | None = None) -> list:
+    """Modules named in GROCY_MCP_EXTRA_TOOLS, imported.
+
+    A deployment's own tools that are not about Grocy itself (a label printer's
+    queue, say) live in that deployment's code, not in this package. Name the
+    modules, comma or space separated, and make them importable; each exposes
+    `register(mcp)` like the built-in tool modules, and optionally an
+    `INSTRUCTIONS` string appended to the server's. A module that fails to
+    import stops the server, rather than starting it quietly without its tools.
+    """
+    spec = os.environ.get("GROCY_MCP_EXTRA_TOOLS", "") if spec is None else spec
+    return [importlib.import_module(n) for n in spec.replace(",", " ").split()]
+
+
+def register_all(mcp: FastMCP, extras: list | None = None) -> FastMCP:
     """Attach every tool to a server instance."""
     stock.register(mcp)
     products.register(mcp)
     shopping.register(mcp)
+    for module in extra_modules() if extras is None else extras:
+        module.register(mcp)
     return mcp
 
 
@@ -64,7 +81,10 @@ def build_server(
     read from GROCY_MCP_OIDC_* and the server advertises its protected-resource
     metadata so a client knows where to send the user to log in.
     """
-    kwargs: dict = {"instructions": INSTRUCTIONS}
+    extras = extra_modules()
+    instructions = "\n\n".join([INSTRUCTIONS.rstrip()] + [
+        m.INSTRUCTIONS.strip() for m in extras if getattr(m, "INSTRUCTIONS", None)])
+    kwargs: dict = {"instructions": instructions + "\n"}
 
     if auth or public_host:
         from mcp.server.transport_security import TransportSecuritySettings
@@ -111,4 +131,4 @@ def build_server(
         stateless_http=stateless,
         **kwargs,
     )
-    return register_all(mcp)
+    return register_all(mcp, extras)

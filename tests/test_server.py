@@ -64,3 +64,28 @@ def test_no_auth_parses_to_false():
 @pytest.fixture
 def anyio_backend():
     return "asyncio"
+
+
+@pytest.mark.anyio
+async def test_extra_tool_modules_are_registered(monkeypatch, tmp_path):
+    """GROCY_MCP_EXTRA_TOOLS adds a deployment's own tools and instructions."""
+    (tmp_path / "house_extras.py").write_text(
+        'INSTRUCTIONS = "House extras: a test."\n'
+        "def register(mcp):\n"
+        "    @mcp.tool()\n"
+        "    def house_tool() -> str:\n"
+        '        """A tool the deployment adds, with a description long enough."""\n'
+        '        return "ok"\n'
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.setenv("GROCY_MCP_EXTRA_TOOLS", "house_extras")
+    server = build_server()
+    names = {t.name for t in await server.list_tools()}
+    assert names == EXPECTED_TOOLS | {"house_tool"}
+    assert "House extras: a test." in server.instructions
+
+
+def test_a_missing_extra_module_stops_the_server(monkeypatch):
+    monkeypatch.setenv("GROCY_MCP_EXTRA_TOOLS", "no_such_module_here")
+    with pytest.raises(ModuleNotFoundError):
+        build_server()
