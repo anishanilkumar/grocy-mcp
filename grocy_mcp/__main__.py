@@ -12,7 +12,7 @@ import os
 import sys
 
 from .config import PantryConfig, configure
-from .server import build_server
+from .server import build_server, http_options
 
 
 def parse_args(argv=None):
@@ -96,7 +96,16 @@ def main(argv=None) -> int:
         public_url=args.public_url,
         auth=use_auth,
     )
-    server.run(transport="streamable-http")
+    server.run(
+        transport="streamable-http",
+        **http_options(
+            host=args.host,
+            port=args.port,
+            path=args.path,
+            public_host=args.public_host,
+            auth=use_auth,
+        ),
+    )
     return 0
 
 

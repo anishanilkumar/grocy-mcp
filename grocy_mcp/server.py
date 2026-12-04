@@ -11,7 +11,7 @@ from __future__ import annotations
 import importlib
 import os
 
-from mcp.server.fastmcp import FastMCP
+from .mcpserver import MCPServer
 
 from .tools import products, shopping, stock
 
@@ -52,7 +52,7 @@ def extra_modules(spec: str | None = None) -> list:
     return [importlib.import_module(n) for n in spec.replace(",", " ").split()]
 
 
-def register_all(mcp: FastMCP, extras: list | None = None) -> FastMCP:
+def register_all(mcp: MCPServer, extras: list | None = None) -> MCPServer:
     """Attach every tool to a server instance."""
     stock.register(mcp)
     products.register(mcp)
@@ -65,7 +65,6 @@ def register_all(mcp: FastMCP, extras: list | None = None) -> FastMCP:
 def build_server(
     *,
     name: str = "grocy-pantry",
-    stateless: bool = True,
     host: str = "127.0.0.1",
     port: int = 8765,
     path: str = "/mcp",
@@ -73,7 +72,7 @@ def build_server(
     public_url: str | None = None,
     auth: bool = False,
     required_scopes: list[str] | None = None,
-) -> FastMCP:
+) -> MCPServer:
     """Build a server.
 
     With `auth=False` (the default, and the only sensible setting for stdio)
@@ -86,21 +85,8 @@ def build_server(
         m.INSTRUCTIONS.strip() for m in extras if getattr(m, "INSTRUCTIONS", None)])
     kwargs: dict = {"instructions": instructions + "\n"}
 
-    if auth or public_host:
-        from mcp.server.transport_security import TransportSecuritySettings
-
-        public_host = public_host or f"{host}:{port}"
-        # DNS-rebinding protection. The SDK leaves this off when
-        # transport_security is unset, and — the trap — rejects *everything*
-        # with 421 if it is switched on with an empty allow-list. So name the
-        # hosts explicitly: the public name a proxy serves under, plus loopback
-        # for debugging with curl on the box itself.
-        kwargs["transport_security"] = TransportSecuritySettings(
-            enable_dns_rebinding_protection=True,
-            allowed_hosts=[public_host, f"{host}:{port}", f"localhost:{port}"],
-        )
-
     if auth:
+        public_host = public_host or f"{host}:{port}"
         from mcp.server.auth.settings import AuthSettings
 
         from .auth import verifier_from_env
@@ -121,14 +107,43 @@ def build_server(
             required_scopes=scopes or None,
         )
 
-    mcp = FastMCP(
-        name,
-        host=host,
-        port=port,
-        streamable_http_path=path,
+    mcp = MCPServer(name, **kwargs)
+    return register_all(mcp, extras)
+
+
+def http_options(
+    *,
+    host: str = "127.0.0.1",
+    port: int = 8765,
+    path: str = "/mcp",
+    public_host: str | None = None,
+    auth: bool = False,
+    stateless: bool = True,
+) -> dict:
+    """Keyword arguments for `server.run(transport="streamable-http", ...)`.
+
+    mcp 2.x takes the transport settings at run() rather than in the
+    constructor, so they live here and `build_server` only does tools and auth.
+    """
+    opts: dict = {
+        "host": host,
+        "port": port,
+        "streamable_http_path": path,
         # Stateless: each HTTP request is self-contained, so a restart or a
         # proxy hiccup never strands a client holding a dead session id.
-        stateless_http=stateless,
-        **kwargs,
-    )
-    return register_all(mcp, extras)
+        "stateless_http": stateless,
+    }
+    if auth or public_host:
+        from mcp.server.transport_security import TransportSecuritySettings
+
+        public_host = public_host or f"{host}:{port}"
+        # DNS-rebinding protection. The SDK leaves this off when
+        # transport_security is unset, and — the trap — rejects *everything*
+        # with 421 if it is switched on with an empty allow-list. So name the
+        # hosts explicitly: the public name a proxy serves under, plus loopback
+        # for debugging with curl on the box itself.
+        opts["transport_security"] = TransportSecuritySettings(
+            enable_dns_rebinding_protection=True,
+            allowed_hosts=[public_host, f"{host}:{port}", f"localhost:{port}"],
+        )
+    return opts

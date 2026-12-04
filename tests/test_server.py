@@ -89,3 +89,21 @@ def test_a_missing_extra_module_stops_the_server(monkeypatch):
     monkeypatch.setenv("GROCY_MCP_EXTRA_TOOLS", "no_such_module_here")
     with pytest.raises(ModuleNotFoundError):
         build_server()
+
+
+@pytest.mark.anyio
+async def test_a_tools_error_message_reaches_the_model():
+    """mcp 2.x hides any exception but ToolError; ours pass their message on."""
+    from mcp.client import Client
+
+    server = build_server()
+
+    @server.tool()
+    def picky(name: str) -> str:
+        """A tool that refuses, with a message written for the model to act on."""
+        raise ValueError(f"No product matches {name!r}. Call search_products first.")
+
+    async with Client(server) as client:
+        result = await client.call_tool("picky", {"name": "milk"})
+    assert result.is_error
+    assert "No product matches 'milk'. Call search_products first." in result.content[0].text
